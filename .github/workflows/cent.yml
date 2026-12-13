@@ -1,0 +1,52 @@
+name: cent
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Rendu
+        run: |
+          cd outils/moteur_three
+          A=$(( ${{ matrix.part }} * 115 )); B=$(( A + 115 ))
+          for essai in 1 2 3; do
+            CHROME=$(which google-chrome) node ../ville/rendre.mjs --page cent.html --projet ../../cent --l 720 --h 1280 --fps 24 --de $A --a $B --sortie ../../out --jpeg 92 && [ $(ls ../../out | wc -l) -eq 115 ] && break
+          done
+          [ $(ls ../../out | wc -l) -eq 115 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p${{ matrix.part }}
+          path: out/
+  m:
+    needs: r
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+          merge-multiple: true
+      - name: Montage
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          D=67.1
+          ffmpeg -y -framerate 24 -i all/img_%05d.jpg -i cent/voix.mp3 -i cent/musique.mp3 -i cent/sfx.wav -filter_complex "[1:a]loudnorm=I=-14:TP=-1.5,aresample=44100,apad=pad_dur=3,asplit=2[v1][v2];[2:a]volume=0.30,afade=t=out:st=63.5:d=3[m];[m][v1]sidechaincompress=threshold=0.04:ratio=5:attack=15:release=350[md];[v2][md][3:a]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.89:level=false[a]" -map 0:v -map "[a]" -t $D -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k CENT.mp4
+          ffmpeg -y -i CENT.mp4 -c:v libx264 -preset medium -b:v 1800k -maxrate 2300k -bufsize 4600k -c:a aac -b:a 128k CENT_leger.mp4
+          ffmpeg -y -i CENT.mp4 -vf "fps=1/4.8,scale=162:288,tile=12x2" -frames:v 1 planche.png
+          ffmpeg -hide_banner -i CENT.mp4 -af ebur128=peak=true -vn -f null - 2>&1 | tail -14 > son.txt
+          ls -la *.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: |
+            CENT.mp4
+            CENT_leger.mp4
+            planche.png
+            son.txt
